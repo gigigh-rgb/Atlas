@@ -10,6 +10,17 @@ log = logging.getLogger("playerok_bot.client")
 _PENDING = {}
 
 
+def describe_error(exc):
+    """Короткое понятное сообщение вместо страницы с HTML (например, от защиты DDoS-Guard)."""
+    text = str(exc)
+    low = text.lower()
+    if "ddos-guard" in low or "<!doctype html" in low or low.lstrip().startswith("403"):
+        return ("Playerok блокирует запросы с этого сервера (защита DDoS-Guard, ответ 403). "
+                "Попробуй вход по токену: /login → «По токену». Если и так не получится, "
+                "значит, с этого сервера бот не сможет работать с Playerok.")
+    return text[:300]
+
+
 def _describe(me):
     balance = getattr(getattr(me, "balance", None), "available", None)
     return {"id": str(getattr(me, "id", "")), "username": getattr(me, "username", "") or "", "balance": balance}

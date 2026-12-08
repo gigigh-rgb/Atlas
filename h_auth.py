@@ -96,7 +96,7 @@ async def login_token_receive(message: Message, state: FSMContext, db: Database,
         await message.answer("Токен недействителен или устарел. Возьми свежий из cookie или /cancel.")
         return
     except pc.PlayerokError as exc:
-        await message.answer(f"Playerok вернул ошибку: {exc}. Попробуй позже.")
+        await message.answer(f"Playerok вернул ошибку: {pc.describe_error(exc)}. Попробуй позже.")
         return
     except Exception:
         log.exception("Ошибка проверки токена")
@@ -125,7 +125,7 @@ async def login_email_receive(message: Message, state: FSMContext):
     try:
         await pc.start_email_login(message.from_user.id, email)
     except pc.PlayerokError as exc:
-        await message.answer(f"Не удалось отправить код: {exc}")
+        await message.answer(f"Не удалось отправить код: {pc.describe_error(exc)}")
         return
     except Exception:
         log.exception("Ошибка отправки кода")
@@ -158,7 +158,7 @@ async def login_otp_receive(message: Message, state: FSMContext, db: Database, v
     try:
         token = await pc.confirm_email_code(message.from_user.id, email, code)
     except pc.PlayerokError as exc:
-        await message.answer(f"Код не подошёл: {exc}. Введи ещё раз или /cancel.")
+        await message.answer(f"Код не подошёл: {pc.describe_error(exc)}. Введи ещё раз или /cancel.")
         return
     except Exception:
         log.exception("Ошибка подтверждения кода")
@@ -179,7 +179,7 @@ async def login_second_receive(message: Message, state: FSMContext, db: Database
     try:
         token = await pc.confirm_second_factor(message.from_user.id, code)
     except pc.PlayerokError as exc:
-        await message.answer(f"Код не подошёл: {exc}. Введи ещё раз или /cancel.")
+        await message.answer(f"Код не подошёл: {pc.describe_error(exc)}. Введи ещё раз или /cancel.")
         return
     except Exception:
         log.exception("Ошибка второго фактора")

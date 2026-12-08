@@ -1,0 +1,71 @@
+"""Тонкая обёртка над PlayerokAPI. Всё общение с площадкой идёт через этот модуль,
+чтобы при смене библиотеки правки были только здесь."""
+import logging
+
+from PlayerokAPI import Account, PlayerokError, UnauthorizedError  # noqa: F401  (реэкспорт для обработчиков)
+
+log = logging.getLogger("playerok_bot.client")
+
+# Незавершённые входы по коду из почты: telegram_id -> Account
+_PENDING = {}
+
+
+def _describe(me):
+    balance = getattr(getattr(me, "balance", None), "available", None)
+    return {"id": str(getattr(me, "id", "")), "username": getattr(me, "username", "") or "", "balance": balance}
+
+
+async def verify_token(token):
+    """Проверяет токен запросом профиля. UnauthorizedError — токен недействителен."""
+    async with Account(token=token) as acc:
+        return _describe(await acc.get_me())
+
+
+async def _close_pending(user_id):
+    acc = _PENDING.pop(user_id, None)
+    if acc is not None:
+        try:
+            await acc.__aexit__(None, None, None)
+        except Exception:
+            log.debug("Не удалось закрыть незавершённый вход %s", user_id, exc_info=True)
+
+
+async def cancel_email_login(user_id):
+    await _close_pending(user_id)
+
+
+async def start_email_login(user_id, email):
+    """Шаг 1: отправляет код на почту."""
+    await _close_pending(user_id)
+    acc = Account()
+    await acc.__aenter__()
+    try:
+        await acc.auth.send_otp(email)
+    except Exception:
+        await acc.__aexit__(None, None, None)
+        raise
+    _PENDING[user_id] = acc
+
+
+async def confirm_email_code(user_id, email, code):
+    """Шаг 2: подтверждает код. Возвращает токен или None, если нужен код второго фактора (2FA)."""
+    acc = _PENDING.get(user_id)
+    if acc is None:
+        raise RuntimeError("Вход не начат или устарел. Начни заново: /login")
+    await acc.auth.confirm_otp(email, code)
+    return getattr(acc, "token", None) or None
+
+
+async def confirm_second_factor(user_id, code):
+    """Шаг 3 (только при включённой 2FA). ВНИМАНИЕ: сигнатуру confirm_second_factor
+    библиотека в описании не показывает — сверить с playerok-api.readthedocs.io."""
+    acc = _PENDING.get(user_id)
+    if acc is None:
+        raise RuntimeError("Вход не начат или устарел. Начни заново: /login")
+    await acc.auth.confirm_second_factor(code)
+    return getattr(acc, "token", None) or None
+
+
+async def finish_email_login(user_id):
+    """Закрывает временную сессию после получения токена."""
+    await _close_pending(user_id)

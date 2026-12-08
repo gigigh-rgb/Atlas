@@ -1,0 +1,4 @@
+aiogram>=3.13,<4
+PlayerokAPI>=0.3.0
+cryptography>=42
+python-dotenv>=1.0

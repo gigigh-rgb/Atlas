@@ -216,3 +216,26 @@ class Database:
     def reset_delivery(self, owner_id, row_id):
         self.conn.execute("DELETE FROM deliveries WHERE owner_id=? AND id=?", (owner_id, row_id))
         self.conn.commit()
+
+    # --- статистика для панели
+    def delivery_stats(self, owner_id):
+        today = datetime.now().strftime("%Y-%m-%d") + "%"
+        one = lambda sql, args: self.conn.execute(sql, args).fetchone()[0]
+        return {
+            "today": one("SELECT COUNT(*) FROM deliveries WHERE owner_id=? AND status='done' AND created_at LIKE ?", (owner_id, today)),
+            "total": one("SELECT COUNT(*) FROM deliveries WHERE owner_id=? AND status='done'", (owner_id,)),
+            "attention": one("SELECT COUNT(*) FROM deliveries WHERE owner_id=? AND status IN ('error','no_stock','no_product')", (owner_id,)),
+        }
+
+    def product_sales(self, owner_id):
+        """По каждому товару: сколько раз выдан и сколько осталось на складе."""
+        return self.conn.execute(
+            "SELECT p.id, p.title, p.mode, "
+            "(SELECT COUNT(*) FROM deliveries d WHERE d.owner_id=p.owner_id AND d.product_id=p.id AND d.status='done') AS given, "
+            "(SELECT COUNT(*) FROM delivery_stock s WHERE s.product_id=p.id AND s.status='free') AS free_count "
+            "FROM delivery_products p WHERE p.owner_id=? ORDER BY p.id", (owner_id,)).fetchall()
+
+    def reset_greeted(self, owner_id):
+        cur = self.conn.execute("DELETE FROM greeted_chats WHERE owner_id=?", (owner_id,))
+        self.conn.commit()
+        return cur.rowcount

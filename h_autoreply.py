@@ -40,6 +40,7 @@ def _panel(db: Database, manager: AutoReplyManager, owner_id: int):
         [InlineKeyboardButton(text="➕ Добавить правило", callback_data="ar:add")],
     ]
     keyboard += [[InlineKeyboardButton(text=f"🗑 Удалить №{r['id']}", callback_data=f"ar:del:{r['id']}")] for r in rules[:20]]
+    keyboard.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="home:main")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 

@@ -5,6 +5,7 @@ import time
 from PlayerokAPI import Account, EventType, UnauthorizedError
 
 from matching import pick_reply
+from playerok_client import make_account
 
 log = logging.getLogger("playerok_bot.engine")
 COOLDOWN_SECONDS = 3.0
@@ -98,7 +99,7 @@ class AutoReplyManager:
             await asyncio.sleep(delay)
 
     async def _listen(self, owner_id, token):
-        async with Account(token=token) as acc:
+        async with make_account(token) as acc:
             me = await acc.get_me()
             listener = acc.listener(events=[EventType.NEW_MESSAGE, EventType.NEW_DEAL])
 

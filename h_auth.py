@@ -4,7 +4,7 @@ from aiogram import F, Router
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, ReplyKeyboardRemove
 
 import playerok_client as pc
 from crypto import TokenVault
@@ -50,17 +50,19 @@ def _money(value):
 
 async def _save(db: Database, vault: TokenVault, owner_id, token, info):
     db.save_account(owner_id, vault.encrypt(token), info["id"], info["username"])
+    db.set_setting(owner_id, "last_balance", str(info.get("balance")))
 
 
 @router.message(Command("start"))
-async def start(message: Message, db: Database):
-    from h_menu import main_menu  # импорт внутри функции: menu импортирует этот модуль
-    acc = db.get_account(message.from_user.id)
-    if acc:
-        text = f"👋 Аккаунт Playerok подключён: {acc['username'] or acc['playerok_id']}. Выбери раздел в меню 👇"
-    else:
-        text = "👋 Это бот для Playerok: автоответ и автовыдача.\nСначала войди в аккаунт — кнопка «🔑 Вход»."
-    await message.answer(text, reply_markup=main_menu())
+async def start(message: Message, db: Database, manager: AutoReplyManager):
+    from h_home import send_banner, show_home  # импорт внутри функции: h_home импортирует этот модуль
+    try:  # убираем клавиатуру прошлой версии бота
+        cleanup = await message.answer("🔄", reply_markup=ReplyKeyboardRemove())
+        await cleanup.delete()
+    except Exception:
+        pass
+    await send_banner(message)
+    await show_home(message, db, manager, message.from_user.id)
 
 
 @router.message(Command("login"))

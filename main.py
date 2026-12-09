@@ -2,6 +2,7 @@ import asyncio
 import logging
 
 from aiogram import BaseMiddleware, Bot, Dispatcher
+from aiogram.types import BotCommand, MenuButtonCommands
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import load_config
@@ -12,7 +13,7 @@ from engine import AutoReplyManager
 import h_auth as auth
 import h_autoreply as autoreply
 import h_delivery as delivery_ui
-import h_menu as menu
+import h_home as home
 
 
 class OwnerOnly(BaseMiddleware):
@@ -39,11 +40,24 @@ async def run():
     dp["manager"] = manager
     dp.message.outer_middleware(OwnerOnly(cfg.owner_ids))
     dp.callback_query.outer_middleware(OwnerOnly(cfg.owner_ids))
-    dp.include_router(menu.router)  # первым: кнопки меню прерывают любой ввод
+    dp.include_router(home.router)  # первым: кнопки панели прерывают любой ввод
     dp.include_router(auth.router)
     dp.include_router(autoreply.router)
     dp.include_router(delivery_ui.router)
     await bot.delete_webhook(drop_pending_updates=True)
+    try:  # кнопка «Меню» со списком команд внизу экрана
+        await bot.set_my_commands([
+            BotCommand(command="menu", description="Главное меню"),
+            BotCommand(command="autoreply", description="Автоответ"),
+            BotCommand(command="delivery", description="Автовыдача"),
+            BotCommand(command="account", description="Профиль и баланс"),
+            BotCommand(command="login", description="Вход в аккаунт"),
+            BotCommand(command="diag", description="Диагностика"),
+            BotCommand(command="cancel", description="Отмена"),
+        ])
+        await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    except Exception:
+        logging.getLogger("playerok_bot").warning("Не удалось настроить кнопку меню", exc_info=True)
     await manager.start_all_enabled()
     try:
         await dp.start_polling(bot)

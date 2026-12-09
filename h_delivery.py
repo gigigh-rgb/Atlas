@@ -38,6 +38,7 @@ def _panel(db: Database, owner_id: int):
                 [_btn("➕ Добавить товар", "dl:add"), _btn("✏️ Шаблон сообщения", "dl:tpl")],
                 [_btn("📜 Последние выдачи", "dl:log")]]
     keyboard += [[_btn(f"📦 №{p['id']} {p['title'][:30]}", f"dl:p:{p['id']}")] for p in products[:20]]
+    keyboard.append([InlineKeyboardButton(text="⬅️ В меню", callback_data="home:main")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 

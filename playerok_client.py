@@ -1,6 +1,7 @@
 """Тонкая обёртка над PlayerokAPI. Всё общение с площадкой идёт через этот модуль,
 чтобы при смене библиотеки правки были только здесь."""
 import logging
+import os
 
 from PlayerokAPI import Account, PlayerokError, UnauthorizedError  # noqa: F401  (реэкспорт для обработчиков)
 
@@ -8,6 +9,19 @@ log = logging.getLogger("playerok_bot.client")
 
 # Незавершённые входы по коду из почты: telegram_id -> Account
 _PENDING = {}
+
+
+def make_account(token=None):
+    """Создаёт Account. Если задана переменная PROXY_URL (например http://user:pass@host:port),
+    пробует передать её библиотеке. Если библиотека не принимает параметр proxy, работает без прокси."""
+    kwargs = {"token": token} if token else {}
+    proxy = os.environ.get("PROXY_URL", "").strip()
+    if proxy:
+        try:
+            return Account(proxy=proxy, **kwargs)
+        except TypeError:
+            log.warning("Библиотека не принимает параметр proxy: PROXY_URL игнорируется")
+    return Account(**kwargs)
 
 
 def describe_error(exc):
@@ -28,7 +42,7 @@ def _describe(me):
 
 async def verify_token(token):
     """Проверяет токен запросом профиля. UnauthorizedError — токен недействителен."""
-    async with Account(token=token) as acc:
+    async with make_account(token) as acc:
         return _describe(await acc.get_me())
 
 
@@ -48,7 +62,7 @@ async def cancel_email_login(user_id):
 async def start_email_login(user_id, email):
     """Шаг 1: отправляет код на почту."""
     await _close_pending(user_id)
-    acc = Account()
+    acc = make_account()
     await acc.__aenter__()
     try:
         await acc.auth.send_otp(email)

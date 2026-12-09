@@ -6,9 +6,9 @@ NO_STOCK_TEXT = "Товар временно закончился. Продав�
 
 _PATHS = {
     "deal_id": ("deal.id", "deal_id", "id"),
-    "chat_id": ("deal.chat.id", "deal.chat_id", "chat.id", "chat_id"),
-    "item_name": ("deal.item.name", "deal.item_name", "item.name", "item_name"),
-    "item_id": ("deal.item.id", "deal.item_id", "item.id", "item_id"),
+    "chat_id": ("deal.chat.id", "deal.chat_id", "deal.chatId", "chat.id", "chat_id", "chatId"),
+    "item_name": ("deal.item.name", "deal.item.title", "deal.item_name", "deal.title", "item.name", "item.title", "item_name"),
+    "item_id": ("deal.item.id", "deal.item_id", "deal.itemId", "item.id", "item_id", "itemId"),
 }
 
 
@@ -63,6 +63,7 @@ class Deliverer:
         if not self.enabled(owner_id):
             return
         info = extract_deal(event)
+        self.db.set_setting(owner_id, "last_event_shape", describe_event(event)[:1500])
         if not info["deal_id"] or not info["chat_id"]:
             log.warning("Не удалось разобрать сделку: %s", describe_event(event))
             await self._notify(owner_id, "⚠️ Пришла новая сделка, но я не смог разобрать её поля — выдача не выполнена. "
@@ -103,7 +104,8 @@ class Deliverer:
             return
         self.db.finish_delivery(owner_id, deal_id, "done", product["id"])
         left = self.db.get_product(owner_id, product["id"])["free_count"] if taken else None
-        await self._notify(owner_id, f"✅ Выдано: «{product['title']}», сделка {deal_id}." + (f" Осталось: {left}." if left is not None else ""))
+        if self.db.get_setting(owner_id, "notify_done", "1") == "1":
+            await self._notify(owner_id, f"✅ Выдано: «{product['title']}», сделка {deal_id}." + (f" Осталось: {left}." if left is not None else ""))
 
     async def retry(self, owner_id, acc, row_id):
         row = self.db.get_delivery(owner_id, row_id)

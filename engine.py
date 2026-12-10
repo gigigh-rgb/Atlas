@@ -12,6 +12,21 @@ COOLDOWN_SECONDS = 3.0
 DEFAULT_GREETING = "Здравствуйте! Отвечу в ближайшее время."
 
 
+def message_author_id(message):
+    """ID автора сообщения. В PlayerokAPI автор лежит в message.user; author_id оставлен как запасной вариант."""
+    author = getattr(message, "user", None)
+    value = getattr(author, "id", None) if author is not None else None
+    if value is None:
+        value = getattr(message, "author_id", None)
+    return "" if value is None else str(value)
+
+
+def is_service_message(message):
+    """Системные сообщения (событие сделки и т.п.) и автоответы самой площадки отвечать не нужно."""
+    return bool(getattr(message, "is_system", False) or getattr(message, "event", None)
+                or getattr(message, "is_auto_response", False))
+
+
 class AutoReplyManager:
     """Держит по одному слушателю чатов Playerok на владельца и отвечает по правилам."""
 
@@ -110,7 +125,7 @@ class AutoReplyManager:
             @listener.on(EventType.NEW_DEAL)
             async def on_deal(event):
                 if self.deliverer is not None:
-                    await self.deliverer.handle_deal(owner_id, acc, event)
+                    await self.deliverer.handle_deal(owner_id, acc, event, str(getattr(me, "id", "")))
 
             self._accounts[owner_id] = acc
             try:
@@ -128,7 +143,7 @@ class AutoReplyManager:
         return None, False
 
     async def handle_message(self, owner_id, acc, me, message):
-        if getattr(message, "is_system", False) or str(message.author_id) == str(getattr(me, "id", "")):
+        if is_service_message(message) or message_author_id(message) == str(getattr(me, "id", "")):
             return  # системные сообщения и свои собственные
         if not self.enabled(owner_id):
             return

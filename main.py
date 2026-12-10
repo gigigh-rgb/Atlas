@@ -14,18 +14,25 @@ import h_auth as auth
 import h_autoreply as autoreply
 import h_delivery as delivery_ui
 import h_home as home
+import h_reg as reg_ui
+from access import AccessGate
+from mailer import Mailer
+from registration import Registration
 
 
-class OwnerOnly(BaseMiddleware):
-    """Бот отвечает только владельцам из OWNER_IDS."""
+class ClearStateOnNavigation(BaseMiddleware):
+    """Навигационные кнопки сбрасывают незавершённый ввод (токен, ключи, текст правила).
+    Без этого текст, отправленный после нажатия на кнопку меню, попадал бы в старый сценарий."""
 
-    def __init__(self, owner_ids):
-        self.owner_ids = owner_ids
+    # callback, которые НЕ перечислены здесь, сами управляют состоянием (например dl:mode:* продолжает создание товара)
+    PREFIXES = ("home:", "dl:back", "dl:p:", "dl:log", "dl:retry:", "dl:toggle", "dl:delask:", "dl:delyes:",
+                "ar:toggle", "ar:greet_toggle", "ar:del:")
 
     async def __call__(self, handler, event, data):
-        user = data.get("event_from_user")
-        if user is None or user.id not in self.owner_ids:
-            return None
+        callback_data = getattr(event, "data", None) or ""
+        state = data.get("state")
+        if state is not None and callback_data.startswith(self.PREFIXES):
+            await state.clear()
         return await handler(event, data)
 
 
@@ -38,9 +45,16 @@ async def run():
     dp["vault"] = TokenVault(cfg.secret_key)
     manager = AutoReplyManager(bot, dp["db"], dp["vault"], Deliverer(bot, dp["db"]))
     dp["manager"] = manager
-    dp.message.outer_middleware(OwnerOnly(cfg.owner_ids))
-    dp.callback_query.outer_middleware(OwnerOnly(cfg.owner_ids))
-    dp.include_router(home.router)  # первым: кнопки панели прерывают любой ввод
+    mailer = Mailer()
+    dp["owner_ids"] = cfg.owner_ids
+    dp["registration"] = Registration(dp["db"], cfg.secret_key, mailer)
+    gate = AccessGate(cfg.owner_ids, dp["db"])
+    dp.message.outer_middleware(gate)
+    dp.callback_query.outer_middleware(gate)
+    logging.getLogger("playerok_bot").info("Отправка писем для регистрации: %s", mailer.describe())
+    dp.callback_query.outer_middleware(ClearStateOnNavigation())
+    dp.include_router(reg_ui.router)  # регистрация первой: до неё доходят и незарегистрированные
+    dp.include_router(home.router)  # кнопки панели прерывают любой ввод
     dp.include_router(auth.router)
     dp.include_router(autoreply.router)
     dp.include_router(delivery_ui.router)

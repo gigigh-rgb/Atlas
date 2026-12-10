@@ -66,6 +66,29 @@ class Database:
                 created_at TEXT NOT NULL,
                 UNIQUE(owner_id, deal_id)
             );
+            CREATE TABLE IF NOT EXISTS users (
+                telegram_id INTEGER PRIMARY KEY,
+                email TEXT NOT NULL,
+                email_key TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS email_codes (
+                telegram_id INTEGER PRIMARY KEY,
+                email TEXT NOT NULL DEFAULT '',
+                email_key TEXT NOT NULL DEFAULT '',
+                code_hash TEXT NOT NULL DEFAULT '',
+                expires_at INTEGER NOT NULL DEFAULT 0,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS email_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                telegram_id INTEGER NOT NULL,
+                email_key TEXT NOT NULL,
+                requested_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_email_requests_tid ON email_requests(telegram_id, requested_at);
+            CREATE INDEX IF NOT EXISTS idx_email_requests_key ON email_requests(email_key, requested_at);
             CREATE TABLE IF NOT EXISTS settings (
                 owner_id INTEGER NOT NULL,
                 key TEXT NOT NULL,
@@ -239,3 +262,58 @@ class Database:
         cur = self.conn.execute("DELETE FROM greeted_chats WHERE owner_id=?", (owner_id,))
         self.conn.commit()
         return cur.rowcount
+
+    # --- пользователи бота (регистрация по почте)
+    def get_user(self, telegram_id):
+        return self.conn.execute("SELECT * FROM users WHERE telegram_id=?", (telegram_id,)).fetchone()
+
+    def user_by_email_key(self, email_key):
+        return self.conn.execute("SELECT * FROM users WHERE email_key=?", (email_key,)).fetchone()
+
+    def create_user(self, telegram_id, email, email_key):
+        """IntegrityError, если этот Telegram ID или адрес уже зарегистрированы."""
+        self.conn.execute("INSERT INTO users(telegram_id,email,email_key,created_at) VALUES(?,?,?,?)",
+                          (telegram_id, email, email_key, datetime.now().isoformat(timespec="seconds")))
+        self.conn.commit()
+
+    # --- коды подтверждения (в базе только хэш)
+    def get_code(self, telegram_id):
+        return self.conn.execute("SELECT * FROM email_codes WHERE telegram_id=?", (telegram_id,)).fetchone()
+
+    def put_code(self, telegram_id, email, email_key, code_hash, expires_at):
+        self.conn.execute(
+            "INSERT INTO email_codes(telegram_id,email,email_key,code_hash,expires_at,attempts,locked_until) VALUES(?,?,?,?,?,0,"
+            "COALESCE((SELECT locked_until FROM email_codes WHERE telegram_id=?),0)) "
+            "ON CONFLICT(telegram_id) DO UPDATE SET email=excluded.email, email_key=excluded.email_key, "
+            "code_hash=excluded.code_hash, expires_at=excluded.expires_at, attempts=0",
+            (telegram_id, email, email_key, code_hash, expires_at, telegram_id))
+        self.conn.commit()
+
+    def bump_attempts(self, telegram_id):
+        self.conn.execute("UPDATE email_codes SET attempts=attempts+1 WHERE telegram_id=?", (telegram_id,))
+        self.conn.commit()
+        row = self.get_code(telegram_id)
+        return row["attempts"] if row else 0
+
+    def clear_code(self, telegram_id, lock_until=None):
+        """Стирает код. Если задан lock_until, оставляет запись только с блокировкой."""
+        if lock_until:
+            self.conn.execute("UPDATE email_codes SET code_hash='', attempts=0, expires_at=0, locked_until=? WHERE telegram_id=?",
+                              (lock_until, telegram_id))
+        else:
+            self.conn.execute("UPDATE email_codes SET code_hash='', attempts=0, expires_at=0 WHERE telegram_id=?", (telegram_id,))
+        self.conn.commit()
+
+    def log_email_request(self, telegram_id, email_key, now):
+        self.conn.execute("INSERT INTO email_requests(telegram_id,email_key,requested_at) VALUES(?,?,?)", (telegram_id, email_key, int(now)))
+        self.conn.execute("DELETE FROM email_requests WHERE requested_at<?", (int(now) - 86400,))
+        self.conn.commit()
+
+    def count_email_requests(self, since, telegram_id=None, email_key=None):
+        if telegram_id is not None:
+            return self.conn.execute("SELECT COUNT(*) FROM email_requests WHERE telegram_id=? AND requested_at>=?", (telegram_id, int(since))).fetchone()[0]
+        return self.conn.execute("SELECT COUNT(*) FROM email_requests WHERE email_key=? AND requested_at>=?", (email_key, int(since))).fetchone()[0]
+
+    def last_email_request(self, telegram_id):
+        row = self.conn.execute("SELECT MAX(requested_at) AS t FROM email_requests WHERE telegram_id=?", (telegram_id,)).fetchone()
+        return row["t"] or 0

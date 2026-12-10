@@ -2,6 +2,7 @@
 Без aiogram; выводит только названия классов и полей, секретов здесь нет."""
 import importlib
 import importlib.metadata
+import enum
 import inspect
 import pkgutil
 
@@ -53,7 +54,11 @@ def library_report(package=PACKAGE):
             continue
     lines.append("")
     for name in sorted(found):
-        fields = _fields(found[name])
+        cls = found[name]
+        if isinstance(cls, type) and issubclass(cls, enum.Enum):
+            lines.append(f"{name} (значения): " + ", ".join(f"{m.name}={m.value!r}" for m in cls))
+            continue
+        fields = _fields(cls)
         if fields:
             lines.append(f"{name}: " + ", ".join(fields[:25]))
     return "\n".join(lines)

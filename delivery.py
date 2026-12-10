@@ -9,6 +9,7 @@ _PATHS = {
     "chat_id": ("deal.chat.id", "deal.chat_id", "deal.chatId", "chat.id", "chat_id", "chatId"),
     "item_name": ("deal.item.name", "deal.item.title", "deal.item_name", "deal.title", "item.name", "item.title", "item_name"),
     "item_id": ("deal.item.id", "deal.item_id", "deal.itemId", "item.id", "item_id", "itemId"),
+    "seller_id": ("deal.item.user.id", "deal.item.seller.id"),
 }
 
 
@@ -39,7 +40,13 @@ def describe_event(event):
             return sorted(obj)
         return sorted(a for a in dir(obj) if not a.startswith("_") and not callable(getattr(obj, a, None)))
     deal = getattr(event, "deal", None)
-    return f"event: {names(event)}; deal: {names(deal)}"
+    values = []
+    for label, obj, attrs in (("event", event, ("type",)), ("deal", deal, ("status", "direction", "is_automated"))):
+        for attr in attrs:
+            value = getattr(obj, attr, None) if obj is not None else None
+            if value is not None:
+                values.append(f"{label}.{attr}={value}")
+    return f"event: {names(event)}; deal: {names(deal)}" + ("; значения: " + ", ".join(values) if values else "")
 
 
 def render(template, content, item_name=""):
@@ -59,7 +66,7 @@ class Deliverer:
         except Exception:
             log.debug("Не удалось уведомить владельца %s", owner_id, exc_info=True)
 
-    async def handle_deal(self, owner_id, acc, event):
+    async def handle_deal(self, owner_id, acc, event, me_id=None):
         if not self.enabled(owner_id):
             return
         info = extract_deal(event)
@@ -69,6 +76,9 @@ class Deliverer:
             await self._notify(owner_id, "⚠️ Пришла новая сделка, но я не смог разобрать её поля — выдача не выполнена. "
                                          "Выдай товар вручную и перешли это сообщение разработчику:\n" + describe_event(event)[:900])
             return
+        if info["seller_id"] and me_id and info["seller_id"] != str(me_id):
+            log.info("Сделка %s не наша продажа (продавец другой), пропускаю", info["deal_id"])
+            return  # например, покупка, которую сделали вы сами
         if not self.db.claim_deal(owner_id, info["deal_id"], info["chat_id"], info["item_name"], info["item_id"]):
             return  # эта сделка уже обработана
         await self.deliver(owner_id, acc, info)
